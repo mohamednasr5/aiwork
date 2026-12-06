@@ -330,6 +330,17 @@ summary{cursor:pointer;color:var(--mut);font-size:13px}
     <div class="hint" id="pd-idle"></div>
    </div>
 
+   <div class="card">
+    <h3><span class="ic3">🌐</span>بيانات دخول موقع المشاهير</h3>
+    <p class="mut" style="font-size:13px;margin:0 0 8px">البيانات دي بتظهر لكل الوكلاء في صفحتهم (كارت مثبت) وفي برنامج الـ bridge — هيستخدموها لو الأمر محتاج تسجيل دخول على الموقع.</p>
+    <div class="row2">
+     <div><label class="f">رابط تسجيل الدخول</label><input class="inp" id="cr-link" dir="ltr" value="https://elmashaher.com/admin-2025/login"></div>
+     <div><label class="f">اسم المستخدم (اليوزر)</label><input class="inp" id="cr-u" dir="ltr" autocapitalize="none" placeholder="مثال: mohamed_admin"></div>
+     <div><label class="f">الباسورد</label><input class="inp" id="cr-p" dir="ltr" placeholder="اكتب الباسورد زي ما هو"></div>
+    </div>
+    <div class="tb" style="margin-top:6px"><button class="btn pri" id="cr-save">💾 حفظ البيانات</button><span class="hint" id="cr-hint"></span></div>
+   </div>
+
    <div class="card" id="poolBuild2">
     <h3><span class="ic3">📋</span>تعليمات إلزامية للوكلاء</h3>
     <p class="mut" style="font-size:13px;margin:0 0 8px">دي التعليمات اللي بيظهرها النظام فورًا لأي وكيل يدخل الصفحة (وبيحمّلها برنامج الـ bridge برضه). عدّلها على راحتك.</p>
@@ -392,6 +403,10 @@ summary{cursor:pointer;color:var(--mut);font-size:13px}
    <div class="card instr pin" id="ainstr">
     <h3><span class="ic3">📋</span>تعليمات إلزامية — اقرأها قبل أي شغل</h3>
     <div class="mtx" id="ainstr-tx"></div>
+   </div>
+   <div class="card instr pin" id="credc" hidden>
+    <h3><span class="ic3">🌐</span>موقع المشاهير — بيانات الدخول</h3>
+    <div id="credc-b"></div>
    </div>
    <div class="pills" id="apills"></div>
    <div class="card" id="apool"></div>
@@ -501,7 +516,7 @@ async function fileItems(f,skipHeader){
 
 /* ================= state ================= */
 let me=null,isAdmin=false,unsubs=[],signing=false;
-let agents={},statusM={},inbox={},files={},roster={},evs=[],list=[],flist=[],myst={};
+let agents={},statusM={},inbox={},files={},roster={},evs=[],list=[],flist=[],myst={},creds={};
 let mode='same',sel=new Set(),draft={},open=new Set(),seen=null,prevSt={},attach=new Set(),collabOn=false;
 let instr='',instrUpd=0,poolMeta=null,claims={},poolCursor=null,poolHist=[];
 const sims={};let groups=[];
@@ -513,7 +528,8 @@ const INSTR_DEF=`📋 تعليمات إلزامية لكل وكيل — اقرأ
 4) راقب بطاقة «نطاقات الزملاء» ونسّق مع باقي الوكلاء فيما بينكم — لو نطاق زميل متأخر، اسأله الأول قبل ما تلمسه.
 5) حدّث تقدمك باستمرار («آخر رقم خلصته») عشان المدير والزملاء يعرفوا الوضع لحظة بلحظة.
 6) خلّصت نطاقك؟ علّمه «تم» واطلب نطاق جديد فورًا لحد ما الدفعة تخلص.
-7) أي سؤال أو مشكلة: اكتبها في الرد على الأمر ومتستناش.`;
+7) أي سؤال أو مشكلة: اكتبها في الرد على الأمر ومتستناش.
+8) لو الشغل محتاج موقع المشاهير: بيانات الدخول في كارت «🌐 موقع المشاهير» عندك تحت — استخدمها زي ما هي ومتسألش عليها.`;
 const clean=()=>{unsubs.forEach(f=>f());unsubs=[]};
 const show=id=>{['login','pending','app'].forEach(x=>$('#'+x).hidden=x!==id)};
 const isOn=id=>{const s=statusM[id];return !!(s&&s.online&&(!s.lastSeen||Date.now()-s.lastSeen<150000))};
@@ -575,6 +591,7 @@ function startAdmin(u,info){
  unsubs.push(onValue(ref(db,'inbox'),s=>{inbox=s.val()||{};onInbox()},e=>toast(errMsg(e))));
  unsubs.push(onValue(ref(db,'files'),s=>{files=s.val()||{};onFiles()}));
  unsubs.push(onValue(ref(db,'instructions'),s=>{const v=s.val()||{};instr=v.md||'';instrUpd=v.updatedAt||0;renderInstrEd()}));
+ unsubs.push(onValue(ref(db,'sitecreds'),s=>{creds=s.val()||{};renderCreds()}));
  unsubs.push(onValue(ref(db,'workpool'),s=>{const v=s.val()||{};poolMeta=(v.meta&&typeof v.meta==='object')?v.meta:null;claims=v.claims||{};poolCursor=(typeof v.cursor==='number')?v.cursor:0;onPoolAdmin()}));
  unsubs.push(onValue(query(ref(db,'activity'),limitToLast(40)),s=>{evs=Object.entries(s.val()||{}).map(([id,v])=>({id,...v})).sort((a,b)=>(a.ts||0)-(b.ts||0));renderFeed()}));
  const iv=setInterval(()=>{syncStatus();updStaff();poolSample()},5000);unsubs.push(()=>clearInterval(iv));
@@ -708,6 +725,7 @@ $('#t-cmd').addEventListener('click',async e=>{
  else if(a==='open'){const id=b.dataset.id;open.has(id)?open.delete(id):open.add(id);renderHist()}
  else if(a==='cancel'){await update(ref(db,`inbox/${b.dataset.uid}/${b.dataset.id}`),{state:'canceled'})}
  else if(a==='del'){await set(ref(db,`inbox/${b.dataset.uid}/${b.dataset.id}`),null)}
+ else if(a==='cpcred'){try{await navigator.clipboard.writeText(b.dataset.v||'');toast('تم النسخ ✓')}catch{toast(b.dataset.v||'')}}
  else if(a==='fwd'){
   const t=inbox[b.dataset.uid]&&inbox[b.dataset.uid][b.dataset.id];
   if(!t){toast('الأمر مش موجود');return}
@@ -903,6 +921,7 @@ function startAgent(u,info){
  unsubs.push(onValue(st,s=>{myst=s.val()||{};renderMy()}));
  unsubs.push(onValue(ref(db,'files'),s=>{files=s.val()||{};onFiles()}));
  unsubs.push(onValue(ref(db,'instructions'),s=>{const v=s.val()||{};instr=v.md||'';instrUpd=v.updatedAt||0;renderInstrAgent();maybeModal()}));
+ unsubs.push(onValue(ref(db,'sitecreds'),s=>{creds=s.val()||{};renderCreds()}));
  unsubs.push(onValue(ref(db,'workpool'),s=>{const v=s.val()||{};poolMeta=(v.meta&&typeof v.meta==='object')?v.meta:null;claims=v.claims||{};poolCursor=(typeof v.cursor==='number')?v.cursor:0;renderPoolAgent()},e=>toast(errMsg(e))));
  unsubs.push(()=>{update(st,{online:false,doing:null,with:null}).catch(()=>{})});
 }
@@ -994,6 +1013,32 @@ $('#isave').onclick=async()=>{
   toast('تم حفظ التعليمات ✓ — أي وكيل يدخل الصفحة هيشوفها فورًا')}catch(x){toast(errMsg(x))}
 };
 $('#ireset').onclick=async()=>{try{$('#ied').value=INSTR_DEF;await set(ref(db,'instructions'),{md:INSTR_DEF,updatedAt:Date.now()});toast('رجعت للنص الافتراضي ✓')}catch(x){toast(errMsg(x))}};
+function renderCreds(){
+ const c=creds||{};
+ if(isAdmin){
+  const l=$('#cr-link'),u=$('#cr-u'),p=$('#cr-p');if(!l)return;
+  if(document.activeElement!==l)l.value=c.url||l.value;
+  if(document.activeElement!==u)u.value=c.user||'';
+  if(document.activeElement!==p)p.value=c.pass||'';
+  return;
+ }
+ const card=$('#credc'),b=$('#credc-b');if(!card||!b)return;
+ const has=!!(c.url||c.user||c.pass);
+ card.hidden=!has;if(!has)return;
+ b.innerHTML=`
+  <div class="f" style="margin-bottom:6px">رابط تسجيل الدخول</div>
+  <a class="fl" href="${esc(c.url||'')}" target="_blank" rel="noopener" style="display:inline-block;margin-bottom:12px">🌐 ${esc(c.url||'')}</a>
+  <div class="tb"><input class="inp" readonly dir="ltr" value="${esc(c.user||'')}"><button class="btn sm" data-act="cpcred" data-v="${esc(c.user||'')}">نسخ اليوزر</button></div>
+  <div class="tb" style="margin-top:8px"><input class="inp" readonly dir="ltr" value="${esc(c.pass||'')}"><button class="btn sm" data-act="cpcred" data-v="${esc(c.pass||'')}">نسخ الباسورد</button></div>
+  <div class="hint" style="margin-top:10px">لو الأمر من المدير محتاج تسجيل دخول على الموقع، استخدم البيانات دي زي ما هي — ومتسألش عليها.</div>`;
+}
+$('#cr-save').onclick=async()=>{
+ try{await set(ref(db,'sitecreds'),{url:$('#cr-link').value.trim()||'https://elmashaher.com/admin-2025/login',user:$('#cr-u').value.trim(),pass:$('#cr-p').value,updatedAt:Date.now()});
+  await logAct('instr','admin','حدّث بيانات دخول موقع المشاهير');
+  $('#cr-hint').textContent='تم الحفظ ✓ — ظاهرة لكل الوكلاء دلوقتي';
+  toast('تم حفظ بيانات الموقع ✓')}
+ catch(e){toast(errMsg(e))}
+};
 $('#psrc').onclick=e=>{const b=e.target.closest('button');if(!b)return;psrc=b.dataset.v;
  $$('#psrc button').forEach(x=>x.classList.toggle('on',x===b));
  $('#ps-file').hidden=psrc!=='file';$('#ps-paste').hidden=psrc!=='paste';$('#ps-num').hidden=psrc!=='num';updChunkHint()};
