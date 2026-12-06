@@ -650,6 +650,7 @@ function updStaff(){
   else t='🪑 مستني شغل';
   const d=s.doing||(s.state==='work'||s.grp?s.task:'');
   if(d)t+=' — '+d;
+  if(!s.on&&Object.values(inbox[s.id]||{}).some(v=>v&&(v.state==='new'||v.state==='working')))t='⚠️ مش متصل وعنده أمر — '+t;
   c.querySelector('.st').textContent=t;
  });
 }
@@ -707,6 +708,23 @@ $('#t-cmd').addEventListener('click',async e=>{
  else if(a==='open'){const id=b.dataset.id;open.has(id)?open.delete(id):open.add(id);renderHist()}
  else if(a==='cancel'){await update(ref(db,`inbox/${b.dataset.uid}/${b.dataset.id}`),{state:'canceled'})}
  else if(a==='del'){await set(ref(db,`inbox/${b.dataset.uid}/${b.dataset.id}`),null)}
+ else if(a==='fwd'){
+  const t=inbox[b.dataset.uid]&&inbox[b.dataset.uid][b.dataset.id];
+  if(!t){toast('الأمر مش موجود');return}
+  const onl=Object.entries(agents).filter(([id])=>isOn(id)).map(([id,v])=>({id,...v}));
+  if(!onl.length){toast('مفيش وكيل متصل دلوقتي — ادخل جلسة الوكيل الأول');return}
+  const from=agents[b.dataset.uid]||{};
+  let tgt=onl[0];
+  if(onl.length>1){const names=onl.map((x,i)=>(i+1)+') '+x.name).join('  ');
+   const p=prompt('توجيه الأمر لأي وكيل؟ اكتب الرقم:\n'+names);if(!p)return;
+   tgt=onl[parseInt(p,10)-1];if(!tgt){toast('اختيار غلط');return}}
+  if(tgt.id===b.dataset.uid){toast('ده صاحب الأمر أصلاً');return}
+  if(!confirm('توجيه الأمر ده من '+from.name+' إلى '+tgt.name+'؟'))return;
+  try{await update(ref(db),{[`inbox/${tgt.id}/${b.dataset.id}`]:{...t,uid:tgt.id,state:'new',fwdFrom:from.name||''},[`inbox/${b.dataset.uid}/${b.dataset.id}`]:null});
+   await logAct('task','admin','حوّل أمر '+short(from.name||'',20)+' إلى '+tgt.name);
+   toast('تم توجيه الأمر إلى '+tgt.name+' ✓')}
+  catch(e){toast(errMsg(e))}
+ }
 });
 async function send(btn){
  const ups={},now=Date.now(),T=tg(),ids=T.map(a=>a.id);let n=0;
@@ -736,8 +754,9 @@ function renderHist(){
   <div class="tx" data-act="open" data-id="${x.id}">${esc(x.text)}</div>
   ${(x.files||[]).map(f=>`<a class="fl" href="${esc(f.url)}" target="_blank" rel="noopener">📎 ${esc(f.name)}</a>`).join('')}
   ${cw?`<div class="mut" style="font-size:12px;margin-top:4px">🤝 تعاون مع: ${esc(cw)}</div>`:''}
+  ${x.fwdFrom?`<div class="mut" style="font-size:12px;margin-top:4px">🔄 اتجّه من ${esc(x.fwdFrom)}</div>`:''}
   ${x.reply?`<div class="rp">${esc(x.reply)}</div>`:''}
-  <div class="acts">${live?`<button class="btn sm err" data-act="cancel" data-uid="${x.uid}" data-id="${x.id}">إلغاء</button>`:`<button class="btn sm" data-act="del" data-uid="${x.uid}" data-id="${x.id}">حذف</button>`}</div></div>`}).join('');
+  <div class="acts">${live?`<button class="btn sm err" data-act="cancel" data-uid="${x.uid}" data-id="${x.id}">إلغاء</button>${isOn(x.uid)?'':`<button class="btn sm" data-act="fwd" data-uid="${x.uid}" data-id="${x.id}">🔄 توجيه لوكيل متصل</button>`}`:`<button class="btn sm" data-act="del" data-uid="${x.uid}" data-id="${x.id}">حذف</button>`}</div></div>`}).join('');
 }
 
 /* ================= files (GitHub) ================= */
