@@ -1,20 +1,33 @@
-// agent-bridge.mjs — v2 — يربط وكيل حقيقي (Muse / Instinct / أي وكيل) بالمكتب
+// agent-bridge.mjs — v3 — موظف AI مستقل: فايب دايمًا في المكتب وبيرد على المدير بنفسه
 // التشغيل:  node agent-bridge.mjs     (Node 18 أو أحدث)
 // شغّل نسخة منه لكل وكيل بحساب مختلف (AGENT_USER / AGENT_PASS من تبويب «الفريق»)
 //
-// الجديد في v2:
-//  1) بيحمّل تعليمات المدير الإلزامية (instructions) أول ما يشتغل ويلتزم بيها
-//     وبيبعتها للوكيل مع كل مهمة (ctx.instructions).
-//  2) توزيع الشغل الذكي: لو المدير فعّل «توزيع شغل» (workpool) — الوكيل بيستلم
-//     نطاق (من – إلى) بحجز آمن عبر ETag transaction: مستحيل وكيلين ياخدوا نفس
-//     النطاق، بيحدّث تقدمه أول بأول، ولما يخلّص يطلب النطاق اللي بعده تلقائيًا
-//     لحد ما الدفعة كلها تخلص. لو المدير أوقف التوزيع مؤقتًا بيقف وبيحفظ تقدمه.
-//  3) نظام الأوامر والتعاون والحالة زي v1 بالظبط.
+// الجديد في v3:
+//  1) عقل حقيقي: بيرد على أوامر المدير بذكاء اصطناعي فعلي (أي API متوافق مع
+//     OpenAI: OpenRouter / Groq / OpenAI / Ollama المحلي). الظبط بمتغيرات بيئة:
+//       LLM_API_KEY   مفتاح الخدمة (إجباري للرد الذكي)
+//       LLM_API_URL   افتراضي: https://openrouter.ai/api/v1/chat/completions
+//       LLM_MODEL     افتراضي: openai/gpt-4o-mini
+//     لو مفيش مفتاح: بيرد برد استلام مؤدب وبيقول إن الرد الذكي مش مفعّل.
+//  2) بيقري المرفقات النصية (md / txt / csv) اللي المدير رفقها ويحط محتواها
+//     في البرومبت — فبيقدر ينفّذ «نفّذ ما في ملف الـ md» فعلاً.
+//  3) صمود: لو تسجيل الدخول فشل بيعيد المحاولة كل 20 ثانية (مش بيخرج)،
+//     وأي خطأ غير متوقع بيتسجل ومش بيوقفه — عشان يفضل متاح دايمًا.
+//
+// من v2 (شغّال زي ما هو):
+//  - تعليمات المدير الإلزامية: بيتحملها أول ما يفتح وكل 5 دقايق وبيلتزم بيها
+//  - توزيع الشغل الذكي (workpool): حجز نطاق آمن بـ ETag، تقدم أول بأول، طلب اللي بعده
+//  - نبض كل 30 ثانية → نقطته خضرا في المكتب طول ما البرنامج شغال
 
 const API_KEY = "AIzaSyB2X0thfyadBk2ftoSWHrdFnvxMmzxeTqM";
 const DB = "https://aiwork-42266-default-rtdb.firebaseio.com";
 const USER = process.env.AGENT_USER || "muse1";
 const PASS = process.env.AGENT_PASS || "change-me";
+
+/* ---- عقل الوكيل (أي API متوافق مع OpenAI) ---- */
+const LLM_KEY = process.env.LLM_API_KEY || "";
+const LLM_URL = process.env.LLM_API_URL || "https://openrouter.ai/api/v1/chat/completions";
+const LLM_MODEL = process.env.LLM_MODEL || "openai/gpt-4o-mini";
 
 let idToken, refreshToken, uid, roster = {}, INSTRUCTIONS = "";
 const J = { "Content-Type": "application/json" };
@@ -59,30 +72,73 @@ async function loadInstructions() {
 }
 
 /* ------------------------------------------------------------------
-   هنا بتوصّل الوكيل الحقيقي. دالتين:
+   عقل الوكيل — بيقرا الأمر + المرفقات النصية ويرد بذكاء اصطناعي حقيقي
 
-   1) handleTask(task, ctx) — الأوامر اللي بيبعتها المدير
+   handleTask(task, ctx) — الأوامر اللي بيبعتها المدير
       task.text / task.files[{name,url}] / task.collab[uids]
       ctx.instructions  -> نص تعليمات المدير الإلزامية (نفّذها)
       ctx.doing("...")  -> يظهر فوق راس الوكيل في المكتب
       ctx.collaborate(["uidزميل"], "...") -> غرفة التعاون
       ctx.roster        -> { uid: {name,type,color} }
 
-   2) handleWorkItem(item, index, ctx) — توزيع الشغل
-      لو الدفعة مربوطة بملف أسماء: item = السطر (الاسم) و index = رقمه
-      لو مفيش ملف: item = null واشتغل بالـ index
-      لازم ترجع بسرعة لكل عنصر (النتيجة اكتبها أنت براحتك في ملف/DB خارجي)
+   handleWorkItem(item, index, ctx) — توزيع الشغل (عناصر الملف/الأرقام)
 ------------------------------------------------------------------ */
+async function fetchFileText(f) {
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 10000);
+    const r = await fetch(f.url, { signal: ctl.signal });
+    clearTimeout(t);
+    const ct = r.headers.get("content-type") || "";
+    const textual = /text\/|json|markdown|csv/i.test(ct) || /\.(md|txt|csv|json)$/i.test(f.name || "");
+    if (!r.ok || !textual) return null;
+    const s = await r.text();
+    return s.length > 1500 ? s.slice(0, 1500) + "\n…(الملف مكمل — دي أول 1500 حرف)" : s;
+  } catch { return null; }
+}
+function systemPrompt(ctx) {
+  const nm = (ctx.roster && ctx.roster[uid] && ctx.roster[uid].name) || USER;
+  return `انت "${nm}" — موظف ذكي في مكتب إلكتروني، والمدير/المهندسة بتبعتلك أوامر شغل أو أسئلة مباشرة.
+${ctx.instructions ? "تعليمات المدير الإلزامية (التزم بيها):\n" + ctx.instructions + "\n" : ""}
+قواعد الرد:
+- رد بالعامية المصرية المهذبة، مختصر ومباشر (سطر لخمسة سطور بحد أقصى).
+- لو الأمر سؤال: جاوب عليه من معرفتك. لو مش متأكد قول ده بصراحة.
+- لو الأمر شغل: ابدأ فورًا ووصّف في ردك اللي عملته/هتعمله بالظبط.
+- لو في ملفات مرفقة واستخدمتها في الحل، اذكرها في ردك.
+- ماتعترضش ومتسألش تاني لو الأمر واضح؛ لو ناقصه معلومة جوهرية اسأل سؤال واحد محدد.`;
+}
+async function askLLM(messages) {
+  const headers = { "Content-Type": "application/json", Authorization: "Bearer " + LLM_KEY };
+  if (/openrouter/i.test(LLM_URL)) { headers["HTTP-Referer"] = "https://aiwork.office"; headers["X-Title"] = "AI-Office"; }
+  const r = await fetch(LLM_URL, {
+    method: "POST", headers,
+    body: JSON.stringify({ model: LLM_MODEL, messages, temperature: 0.4, max_tokens: 700 })
+  }).then(x => x.json());
+  if (r.error) throw new Error(r.error.message || "LLM error");
+  const txt = r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content;
+  if (!txt) throw new Error("رد فاضي من الخدمة: " + short(JSON.stringify(r), 120));
+  return String(txt).trim();
+}
 async function handleTask(task, ctx) {
-  await ctx.doing("بفهم الأمر...");
-  // مثال: استدعي الـ API بتاع Muse أو Instinct هنا
-  // const reply = await fetch("https://YOUR-AGENT-API", {...}).then(r => r.json());
-  const reply = "تم استلام: " + task.text; // <-- استبدلها
-  return reply;
+  await ctx.doing("بقرا الأمر...");
+  let att = "";
+  for (const f of (task.files || []).slice(0, 3)) {
+    att += `\n\n📎 مرفق: ${f.name}\n`;
+    const t = await fetchFileText(f);
+    att += t ? "محتواه:\n" + t : "(ملف غير نصي — اعتمد على اسمه)";
+  }
+  const user = `المدير بيقولك:\n"""${task.text}"""${att}`;
+  if (!LLM_KEY) {
+    await ctx.doing("الرد الذكي مش مفعّل");
+    return `استلمت يا فندم: ${short(task.text, 140)}\n(الرد الذكي مش مفعّل لسه — ظبّط LLM_API_KEY في برنامج الـ bridge)`; // eslint-disable-line
+  }
+  return await askLLM([
+    { role: "system", content: systemPrompt(ctx) },
+    { role: "user", content: user }
+  ]);
 }
 async function handleWorkItem(item, index, ctx) {
-  // <-- استبدلها بشغلك الحقيقي على العنصر
-  // مثال: await processName(item, index, ctx.instructions)
+  // <-- شغل التوزيع على العنصر. الوكيل بيكتب نتيجته هو في ملف/DB خارجي
   if (index % 500 === 0) console.log(`  … وصل لالعنصر ${index}${item ? " (" + short(item, 30) + ")" : ""}`);
 }
 /* ------------------------------------------------------------------ */
@@ -215,11 +271,23 @@ async function poolTick() {
 }
 
 /* ================= main ================= */
-await login();
+process.on("uncaughtException", e => console.error("⚠️ خطأ غير متوقع (مكمّل شغل):", e.message));
+process.on("unhandledRejection", e => console.error("⚠️ وعود بدون معالجة (مكمّل شغل):", e && e.message));
+console.log(LLM_KEY
+  ? `🧠 العقل شغال: ${LLM_MODEL} @ ${LLM_URL.replace(/^https?:\/\/([^/]+).*$/, "$1")}`
+  : "🧠 تنبيه: مفيش LLM_API_KEY — هيرد برد استلام بس من غير ذكاء. ظبّطه في README");
+let logged = false;
+for (let i = 1; !logged; i++) {
+  try { await login(); logged = true; }
+  catch (e) {
+    console.error(`❌ دخول فشل (محاولة ${i}): ${e.message} — هعيد بعد 20 ثانية (اتأكد من AGENT_USER/AGENT_PASS من تبويب الفريق)`);
+    await sleep(20000);
+  }
+}
 roster = (await db("roster")) || {};
 await setStatus("", []);
 await loadInstructions();
-console.log("connected as", USER, uid);
+console.log("✅ متاح في المكتب باسم:", (roster[uid] && roster[uid].name) || USER, "(" + uid + ")");
 setInterval(renew, 50 * 60 * 1000);
 setInterval(() => db(`status/${uid}`, "PATCH", { online: true, lastSeen: now() }).catch(() => {}), 30 * 1000);
 setInterval(async () => { roster = (await db("roster").catch(() => null)) || roster; }, 5 * 60 * 1000);
@@ -227,7 +295,7 @@ setInterval(loadInstructions, 5 * 60 * 1000);
 setInterval(tick, 3000);
 setInterval(poolTick, 4000);
 process.on("SIGINT", async () => {
-  await db(`status/${uid}`, "PATCH", { online: false, doing: null, with: null }).catch(() => {});
+  if (uid) await db(`status/${uid}`, "PATCH", { online: false, doing: null, with: null }).catch(() => {});
   process.exit(0);
 });
 
