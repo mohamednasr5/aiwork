@@ -347,6 +347,10 @@ summary{cursor:pointer;color:var(--mut);font-size:13px}
      <input type="file" id="fin" multiple hidden>
      <div class="hint" id="upst"></div>
     </div>
+    <div class="tb" style="margin-top:12px">
+     <input class="inp" id="mlink" dir="ltr" placeholder="أو الصق رابط ملف موجود على GitHub (raw...)">
+     <button class="btn sm" id="madd">إضافة للمكتبة</button>
+    </div>
     <details id="ghset"><summary>⚙️ إعدادات GitHub</summary>
      <div class="row2">
       <div><label class="f">اسم الحساب (owner)</label><input class="inp" id="g-o" dir="ltr" autocapitalize="none"></div>
@@ -359,6 +363,11 @@ summary{cursor:pointer;color:var(--mut);font-size:13px}
      <button class="btn" id="g-s" style="margin-top:10px">حفظ الإعدادات</button>
      <div class="hint">الـ Token بيتحفظ على جهازك إنت بس ومش بيتبعت لأي حد غير GitHub. لازم المستودع يكون Public عشان الوكلاء يقدروا يفتحوا الروابط.</div>
     </details>
+    <div class="tb" style="margin-top:12px">
+     <button class="btn sm" id="ghfetch">📥 استيراد ملفات المستودع (Public — من غير Token)</button>
+     <span class="hint" id="gff"></span>
+    </div>
+    <div id="gflist"></div>
    </div>
    <div class="card"><h3><span class="ic3">🗃</span>مكتبة الملفات</h3><div id="flib"></div></div>
   </section>
@@ -738,6 +747,48 @@ $('#g-s').onclick=()=>{
  const c={owner:$('#g-o').value.trim(),repo:$('#g-r').value.trim(),branch:$('#g-b').value.trim()||'main',folder:($('#g-f').value.trim()||'uploads').replace(/[^A-Za-z0-9._-]/g,'_'),token:$('#g-t').value.trim()};
  try{localStorage.setItem('gh-cfg',JSON.stringify(c));toast('تم حفظ إعدادات GitHub ✓')}catch{toast('المتصفح منع الحفظ')}
 };
+const guessMime=n=>{const e=(String(n).split('.').pop()||'').toLowerCase();
+ return{png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',pdf:'application/pdf',md:'text/markdown',csv:'text/csv',txt:'text/plain',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}[e]||''};
+async function addFileEntry(name,url,size){
+ const k=push(ref(db,'files')).key;
+ await set(ref(db,'files/'+k),{name,url,path:'',sha:'',size:size||0,mime:guessMime(name),ts:Date.now()});
+ await logAct('file','admin','أضاف ملف من المستودع: '+short(name,40));
+}
+async function addLink(){
+ const u=$('#mlink').value.trim();if(!u){toast('الصق الرابط الأول');return}
+ if(!/^https:\/\//.test(u)){toast('الرابط لازم يبدأ بـ https://');return}
+ const name=decodeURIComponent((u.split('/').pop()||'ملف').split('?')[0])||'ملف';
+ try{await addFileEntry(name,u,0);$('#mlink').value='';toast('تمت إضافة '+name+' للمكتبة ✓')}
+ catch(e){toast(errMsg(e))}
+}
+$('#madd').onclick=addLink;
+$('#mlink').onkeydown=e=>{if(e.key==='Enter')addLink()};
+$('#ghfetch').onclick=async()=>{
+ const owner=$('#g-o').value.trim()||ghCfg().owner,repo=$('#g-r').value.trim()||ghCfg().repo,
+  br=$('#g-b').value.trim()||'main',fo=$('#g-f').value.trim()||'uploads';
+ if(!owner||!repo){toast('اكتب اسم الحساب والمستودع فوق الأول');$('#ghset').open=true;return}
+ const b=$('#ghfetch');b.disabled=true;$('#gff').textContent='⏳ جاري جلب قائمة الملفات...';$('#gflist').innerHTML='';
+ try{
+  const r=await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodeURIComponent(fo)}?ref=${encodeURIComponent(br)}`,{headers:{Accept:'application/vnd.github+json'}});
+  const j=await r.json().catch(()=>null);
+  if(!r.ok||!Array.isArray(j))throw new Error(r.status===404?('المجلد مش موجود: '+owner+'/'+repo+'/'+fo):((j&&j.message)||'فشل الجلب'));
+  const fs=j.filter(x=>x.type==='file');
+  if(!fs.length){$('#gff').textContent='المجلد ده فاضي';return}
+  $('#gff').textContent=`لقيت ${fmtN(fs.length)} ملف — اضغط «إضافة» على اللي عايزهم:`;
+  $('#gflist').innerHTML=fs.map(f=>`<div class="fi"><div class="th">${/\.(png|jpe?g|gif|webp)$/i.test(f.name)?`<img src="${esc(f.download_url)}" alt="" loading="lazy">`:'📄'}</div><div class="inf"><b>${esc(f.name)}</b><span class="mut" style="font-size:12px">${fsz(f.size||0)}</span></div>
+   <div class="ac"><button class="btn sm" data-act="impcopy" data-url="${esc(f.download_url)}">نسخ الرابط</button><button class="btn sm pri" data-act="impadd" data-url="${esc(f.download_url)}" data-name="${esc(f.name)}" data-size="${f.size||0}">إضافة للمكتبة ✓</button></div></div>`).join('');
+ }catch(e){$('#gff').textContent='❌ '+errMsg(e)}
+ b.disabled=false;
+};
+$('#gflist').addEventListener('click',async e=>{
+ const b=e.target.closest('[data-act]');if(!b)return;
+ if(b.dataset.act==='impcopy'){try{await navigator.clipboard.writeText(b.dataset.url);toast('تم نسخ الرابط ✓')}catch{toast(b.dataset.url)}}
+ else if(b.dataset.act==='impadd'){
+  b.disabled=true;
+  try{await addFileEntry(b.dataset.name,b.dataset.url,+b.dataset.size||0);toast('تمت إضافة '+b.dataset.name+' للمكتبة ✓ — هتظهر تحت في القائمة وكمان في تبويب الأوامر للإرفاق')}
+  catch(x){toast(errMsg(x));b.disabled=false}
+ }
+});
 const toB64=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=()=>rej(new Error('قراءة الملف فشلت'));r.readAsDataURL(f)});
 async function ghUpload(f){
  const c=ghCfg();if(!c.token||!c.owner||!c.repo)throw new Error('ظبّط إعدادات GitHub الأول (تبويب الملفات)');
