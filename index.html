@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#5e48f5">
 <title>مكتب الوكلاء الاحترافي</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -117,6 +117,8 @@ nav button svg{width:18px;height:18px}
  nav button.on{border-radius:14px}
  main{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
 }
+/* إرشاد التثبيت على الآيفون (Safari مفيهوش زر تثبيت) */
+#ioshint{position:fixed;bottom:calc(88px + env(safe-area-inset-bottom));left:12px;right:12px;z-index:60;display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--s1);border:1px solid var(--bd);border-radius:16px;padding:10px 12px;box-shadow:var(--sh);font-size:13px;font-weight:500}
 
 /* ---------- office ---------- */
 .grid2{display:grid;gap:14px}
@@ -254,6 +256,7 @@ summary{cursor:pointer;color:var(--mut);font-size:13px}
   <div class="brand"><div class="lg">🏢</div><div><b>مكتب الوكلاء</b><small id="hsub"></small></div></div>
   <span class="net" id="net" title="الاتصال"></span>
   <button class="ibtn" id="ihi" aria-label="التعليمات" title="تعليمات إلزامية" data-ic="read" hidden></button>
+  <button class="ibtn" id="pwa" aria-label="ثبت التطبيق" title="ثبّت التطبيق على جهازك" data-ic="dl" hidden></button>
   <button class="ibtn" id="out" aria-label="خروج" data-ic="out"></button>
  </header>
  <main>
@@ -455,6 +458,11 @@ summary{cursor:pointer;color:var(--mut);font-size:13px}
  </nav>
 </div>
 
+<div id="ioshint" hidden>
+ <span>📱 لتثبيت التطبيق على الآيفون: زرار المشاركة ⬆️ فوق في Safari ثم «Add to Home Screen»</span>
+ <button id="iosok" class="btn sm">تمام</button>
+</div>
+
 <div id="imodal" class="modal" hidden>
  <div class="mbox card instr pin">
   <div class="mhd">📋 تعليمات إلزامية لكل وكيل</div>
@@ -505,7 +513,8 @@ const I={
  up:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
  pool:'<rect x="4" y="7" width="16" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M4 12h16"/>',
  read:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
- refresh:'<path d="M23 4v6h-6M1 20v-6h6M3.5 9a9 9 0 0 1 14.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0 0 20.5 15"/>'
+ refresh:'<path d="M23 4v6h-6M1 20v-6h6M3.5 9a9 9 0 0 1 14.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0 0 20.5 15"/>',
+ dl:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>'
 };
 const svg=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
 $$('[data-ic]').forEach(e=>e.innerHTML=svg(e.dataset.ic));
@@ -1586,10 +1595,23 @@ layout();
  if(isAdmin&&!$('#t-office').hidden)draw();
  requestAnimationFrame(loop)})(last);
 
-/* PWA: تسجيل الـ service worker — على https بس (أو localhost) */
+/* PWA: تسجيل الـ service worker فورًا (على https بس) + زرار التثبيت + إرشاد الآيفون */
 if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')){
- addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+ navigator.serviceWorker.register('./sw.js').catch(()=>{});
 }
+let dpEvt=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();dpEvt=e;const b=$('#pwa');if(b)b.hidden=false;console.log('💡 التطبيق قابل للتثبيت — زرار التثبيت ظهر')});
+addEventListener('appinstalled',()=>{dpEvt=null;const b=$('#pwa');if(b)b.hidden=true;toast('تم تثبيت التطبيق ✓ — هتلاقي أيقونته على شاشتك الرئيسية')});
+$('#pwa').onclick=async()=>{
+ if(!dpEvt){toast('المتصفح مش جاهز للتثبيت — افتح الموقع في Chrome وسدد تاني');return}
+ try{dpEvt.prompt();const r=await dpEvt.userChoice;
+  if(r&&r.outcome==='accepted'){dpEvt=null;const b=$('#pwa');if(b)b.hidden=true}}catch{}
+};
+const iOS=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+if(iOS()&&!matchMedia('(display-mode: standalone)').matches&&!matchMedia('(display-mode: fullscreen)').matches){
+ try{if(!sessionStorage.getItem('ioshint')){const el=$('#ioshint');if(el)el.hidden=false}}catch{}
+}
+$('#iosok').onclick=()=>{try{sessionStorage.setItem('ioshint','1')}catch{};const el=$('#ioshint');if(el)el.hidden=true};
 </script>
 </body>
 </html>
