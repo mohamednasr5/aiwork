@@ -2,13 +2,13 @@
    - أيقونات وmanifest: كاش أولًا (سريع ويعمل أوفلاين)
    - صفحة التطبيق: من الشبكة دايمًا (التطبيق realtime — الكاش القديم بيكسر الاتصال)
    - Firebase وأي دوماين تاني: يعدي عادي من غير تدخل */
-const C = 'aioffice-v1';
+const C = 'aioffice-v2';
 const ASSETS = [
   './manifest.webmanifest',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-maskable-512.png',
-  './icons/apple-touch-icon-180.png'
+  './icon-192.png',
+  './icon-512.png',
+  './icon-maskable-512.png',
+  './apple-touch-icon-180.png'
 ];
 self.addEventListener('install', e => {
   self.skipWaiting();
