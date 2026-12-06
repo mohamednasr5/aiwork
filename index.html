@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#5e48f5">
 <title>مكتب الوكلاء الاحترافي</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="المكتب">
+<meta name="application-name" content="المكتب">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
@@ -101,6 +109,14 @@ nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;
 nav button.on{background:var(--grad);color:#fff;box-shadow:var(--shp)}
 nav button svg{width:18px;height:18px}
 .bdg{position:absolute;top:2px;left:calc(50% + 8px);background:var(--err);color:#fff;border-radius:10px;font-size:10px;padding:0 5px;min-width:16px;text-align:center;font-style:normal}
+/* دوك الموبايل: شريط أيقونات ثابت أسفل الشاشة زي تطبيقات الجوال */
+@media(max-width:640px){
+ nav#nav{left:0;right:0;transform:none;bottom:0;width:100%;max-width:none;border-radius:18px 18px 0 0;border-inline:0;border-bottom:0;padding:6px 4px calc(6px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--s1) 96%,transparent);box-shadow:0 -8px 30px rgba(20,12,60,.18)}
+ nav button{padding:9px 2px 7px;gap:4px;font-size:10.5px}
+ nav button svg{width:22px;height:22px}
+ nav button.on{border-radius:14px}
+ main{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+}
 
 /* ---------- office ---------- */
 .grid2{display:grid;gap:14px}
@@ -341,6 +357,17 @@ summary{cursor:pointer;color:var(--mut);font-size:13px}
     <div class="tb" style="margin-top:6px"><button class="btn pri" id="cr-save">💾 حفظ البيانات</button><span class="hint" id="cr-hint"></span></div>
    </div>
 
+   <div class="card">
+    <h3><span class="ic3">📊</span>إحصائيات موقع المشاهير</h3>
+    <p class="mut" style="font-size:13px;margin:0 0 8px">بتتحدّث تلقائيًا كل ساعة من الوكلاء الشغالين بالـ bridge، وبتظهر كبلطات في المكتب تحت غرفة التعاون. تقدر تصحّح الأرقام يدويًا من هنا لو الموقع ماتحسبش لوحده.</p>
+    <div class="row2">
+     <div><label class="f">عدد الشخصيات</label><input class="inp" id="st-c" type="number" inputmode="numeric" min="0"></div>
+     <div><label class="f">عدد الشركات</label><input class="inp" id="st-co" type="number" inputmode="numeric" min="0"></div>
+     <div><label class="f">عدد المقالات</label><input class="inp" id="st-a" type="number" inputmode="numeric" min="0"></div>
+    </div>
+    <div class="tb" style="margin-top:6px"><button class="btn pri" id="st-save">💾 حفظ الأرقام</button><span class="hint" id="st-hint"></span></div>
+   </div>
+
    <div class="card" id="poolBuild2">
     <h3><span class="ic3">📋</span>تعليمات إلزامية للوكلاء</h3>
     <p class="mut" style="font-size:13px;margin:0 0 8px">دي التعليمات اللي بيظهرها النظام فورًا لأي وكيل يدخل الصفحة (وبيحمّلها برنامج الـ bridge برضه). عدّلها على راحتك.</p>
@@ -407,6 +434,10 @@ summary{cursor:pointer;color:var(--mut);font-size:13px}
    <div class="card instr pin" id="credc" hidden>
     <h3><span class="ic3">🌐</span>موقع المشاهير — بيانات الدخول</h3>
     <div id="credc-b"></div>
+   </div>
+   <div class="card" id="astats" hidden>
+    <h3><span class="ic3">📊</span>إحصائيات موقع المشاهير</h3>
+    <div id="astats-b"></div>
    </div>
    <div class="pills" id="apills"></div>
    <div class="card" id="apool"></div>
@@ -516,7 +547,7 @@ async function fileItems(f,skipHeader){
 
 /* ================= state ================= */
 let me=null,isAdmin=false,unsubs=[],signing=false;
-let agents={},statusM={},inbox={},files={},roster={},evs=[],list=[],flist=[],myst={},creds={};
+let agents={},statusM={},inbox={},files={},roster={},evs=[],list=[],flist=[],myst={},creds={},siteStats={};
 let mode='same',sel=new Set(),draft={},open=new Set(),seen=null,prevSt={},attach=new Set(),collabOn=false;
 let instr='',instrUpd=0,poolMeta=null,claims={},poolCursor=null,poolHist=[];
 const sims={};let groups=[];
@@ -529,10 +560,20 @@ const INSTR_DEF=`📋 تعليمات إلزامية لكل وكيل — اقرأ
 5) حدّث تقدمك باستمرار («آخر رقم خلصته») عشان المدير والزملاء يعرفوا الوضع لحظة بلحظة.
 6) خلّصت نطاقك؟ علّمه «تم» واطلب نطاق جديد فورًا لحد ما الدفعة تخلص.
 7) أي سؤال أو مشكلة: اكتبها في الرد على الأمر ومتستناش.
-8) لو الشغل محتاج موقع المشاهير: بيانات الدخول في كارت «🌐 موقع المشاهير» عندك تحت — استخدمها زي ما هي ومتسألش عليها.`;
+8) لو الشغل محتاج موقع المشاهير: بيانات الدخول في كارت «🌐 موقع المشاهير» عندك تحت — استخدمها زي ما هي ومتسألش عليها.
+9) إحصائيات موقع المشاهير (شخصيات / شركات / مقالات) لازم تتحدّث كل ساعة — الوكيل الشغال ببرنامج الـ bridge بيعملها تلقائي كل ساعة؛ لو شغال من متصفح، راجع الموقع كل ساعة وابلّغ المدير بأي تغيّر في الرد.`;
 const clean=()=>{unsubs.forEach(f=>f());unsubs=[]};
 const show=id=>{['login','pending','app'].forEach(x=>$('#'+x).hidden=x!==id)};
 const isOn=id=>{const s=statusM[id];return !!(s&&s.online&&(!s.lastSeen||Date.now()-s.lastSeen<150000))};
+function agoTxt(ts){
+ const m=Math.round((Date.now()-ts)/60000);
+ if(m<1)return 'أقل من دقيقة';
+ if(m<60)return 'من '+fmtN(m)+' دقيقة';
+ const h=Math.floor(m/60);
+ if(h<24)return 'من '+(h===1?'ساعة':h===2?'ساعتين':fmtN(h)+' ساعة')+(m%60?' و'+fmtN(m%60)+' دقيقة':'');
+ const d=Math.floor(h/24);
+ return 'من '+(d===1?'يوم':d===2?'يومين':fmtN(d)+' يوم');
+}
 function logAct(type,uid,text,w){const p=push(ref(db,'activity'));return set(p,{uid,type,text,ts:Date.now(),with:w&&w.length?w:null})}
 const ackKey=()=>('iack-'+(me?me.uid:'')+'-'+instrUpd);
 
@@ -592,9 +633,10 @@ function startAdmin(u,info){
  unsubs.push(onValue(ref(db,'files'),s=>{files=s.val()||{};onFiles()}));
  unsubs.push(onValue(ref(db,'instructions'),s=>{const v=s.val()||{};instr=v.md||'';instrUpd=v.updatedAt||0;renderInstrEd()}));
  unsubs.push(onValue(ref(db,'sitecreds'),s=>{creds=s.val()||{};renderCreds()}));
+ unsubs.push(onValue(ref(db,'siteStats'),s=>{siteStats=s.val()||{};renderStatsAgent&&renderStatsAgent()}));
  unsubs.push(onValue(ref(db,'workpool'),s=>{const v=s.val()||{};poolMeta=(v.meta&&typeof v.meta==='object')?v.meta:null;claims=v.claims||{};poolCursor=(typeof v.cursor==='number')?v.cursor:0;onPoolAdmin()}));
  unsubs.push(onValue(query(ref(db,'activity'),limitToLast(40)),s=>{evs=Object.entries(s.val()||{}).map(([id,v])=>({id,...v})).sort((a,b)=>(a.ts||0)-(b.ts||0));renderFeed()}));
- const iv=setInterval(()=>{syncStatus();updStaff();poolSample()},5000);unsubs.push(()=>clearInterval(iv));
+ const iv=setInterval(()=>{syncStatus();updStaff();poolSample();renderStatsAgent&&renderStatsAgent()},5000);unsubs.push(()=>clearInterval(iv));
 }
 const col=(a,i)=>a.color||PAL[i%PAL.length];
 function onAgents(){
@@ -922,6 +964,8 @@ function startAgent(u,info){
  unsubs.push(onValue(ref(db,'files'),s=>{files=s.val()||{};onFiles()}));
  unsubs.push(onValue(ref(db,'instructions'),s=>{const v=s.val()||{};instr=v.md||'';instrUpd=v.updatedAt||0;renderInstrAgent();maybeModal()}));
  unsubs.push(onValue(ref(db,'sitecreds'),s=>{creds=s.val()||{};renderCreds()}));
+ unsubs.push(onValue(ref(db,'siteStats'),s=>{siteStats=s.val()||{};renderStatsAgent()}));
+ const stI=setInterval(renderStatsAgent,30000);unsubs.push(()=>clearInterval(stI));
  unsubs.push(onValue(ref(db,'workpool'),s=>{const v=s.val()||{};poolMeta=(v.meta&&typeof v.meta==='object')?v.meta:null;claims=v.claims||{};poolCursor=(typeof v.cursor==='number')?v.cursor:0;renderPoolAgent()},e=>toast(errMsg(e))));
  unsubs.push(()=>{update(st,{online:false,doing:null,with:null}).catch(()=>{})});
 }
@@ -1037,6 +1081,37 @@ $('#cr-save').onclick=async()=>{
   await logAct('instr','admin','حدّث بيانات دخول موقع المشاهير');
   $('#cr-hint').textContent='تم الحفظ ✓ — ظاهرة لكل الوكلاء دلوقتي';
   toast('تم حفظ بيانات الموقع ✓')}
+ catch(e){toast(errMsg(e))}
+};
+/* 📊 إحصائيات موقع المشاهير — كارت الوكيل + تعبئة خانات المدير + حفظ يدوي */
+function renderStatsAgent(){
+ const s=siteStats||{};
+ if(isAdmin){
+  const c=$('#st-c'),co=$('#st-co'),a=$('#st-a'),h=$('#st-hint');if(!c)return;
+  if(document.activeElement!==c)c.value=Number.isFinite(s.chars)?s.chars:'';
+  if(document.activeElement!==co)co.value=Number.isFinite(s.companies)?s.companies:'';
+  if(document.activeElement!==a)a.value=Number.isFinite(s.articles)?s.articles:'';
+  if(h&&document.activeElement!==c&&document.activeElement!==co&&document.activeElement!==a)
+   h.textContent=s.updatedAt?('آخر تحديث: '+agoTxt(s.updatedAt)+(s.source?' · بواسطة '+s.source:'')):'لسه مفيش تحديث — أول فحص هيحصل أول ما الوكيل يشتغل';
+  return;
+ }
+ const card=$('#astats'),b=$('#astats-b');if(!card||!b)return;
+ const has=!!(s.updatedAt||Number.isFinite(s.chars)||Number.isFinite(s.companies)||Number.isFinite(s.articles));
+ card.hidden=!has;if(!has)return;
+ const row=(ic,v,l)=>`<div class="tb" style="margin-bottom:8px"><span style="font-size:20px">${ic}</span><b style="font-size:17px;margin-inline-start:6px">${Number.isFinite(v)?fmtN(v):'—'}</b><span class="mut" style="margin-inline-start:auto">${l}</span></div>`;
+ b.innerHTML=row('👤',s.chars,'شخصيات')+row('🏢',s.companies,'شركات')+row('📝',s.articles,'مقالات')
+  +`<div class="hint" style="margin-top:4px">⏱ آخر تحديث: ${s.updatedAt?agoTxt(s.updatedAt):'لسه مفيش'} — بيتحدّث كل ساعة تلقائيًا.</div>`;
+}
+$('#st-save').onclick=async()=>{
+ try{const cur=siteStats||{};
+  await set(ref(db,'siteStats'),{
+   chars:parseInt($('#st-c').value,10)||null,
+   companies:parseInt($('#st-co').value,10)||null,
+   articles:parseInt($('#st-a').value,10)||null,
+   updatedAt:Date.now(),source:'المدير (يدوي)'});
+  await logAct('instr','admin','حدّث إحصائيات موقع المشاهير يدويًا');
+  $('#st-hint').textContent='تم الحفظ ✓ — ظاهرة في المكتب دلوقتي';
+  toast('تم حفظ الإحصائيات ✓')}
  catch(e){toast(errMsg(e))}
 };
 $('#psrc').onclick=e=>{const b=e.target.closest('button');if(!b)return;psrc=b.dataset.v;
@@ -1226,7 +1301,7 @@ const BASE=[{k:'pool',x:26,y:275},{k:'pool',x:134,y:275},{k:'ping',x:155,y:280},
 const TB=[95,265],TY0=372,TH=24;
 const cseat=(t,i)=>{const cx=TB[t],P=[[cx-30,TY0+4],[cx+30,TY0+4],[cx-30,TY0+TH+30],[cx+30,TY0+TH+30],[cx-66,TY0+TH+6],[cx+66,TY0+TH+6]];return[P[i][0],P[i][1]+L]};
 function layout(){
- const n=Math.max(list.length,3),rows=Math.ceil(n/3);L=(rows-2)*95;H=PAD+455+L;
+ const n=Math.max(list.length,3),rows=Math.ceil(n/3);L=(rows-2)*95;H=PAD+540+L;
  cv.width=W*SC;cv.height=H*SC;ctx.setTransform(SC,0,0,SC,0,0);
  D=[];for(let i=0;i<rows*3;i++)D.push([12+(i%3)*123,20+Math.floor(i/3)*95]);
  const old=S;S=BASE.map((s,i)=>({k:s.k,x:s.x,y:s.y+L,u:old[i]?old[i].u:null}));
@@ -1471,6 +1546,24 @@ function drawPoolBanner(){
  ctx.fillText(`📦 ${short(poolMeta.name||'توزيع',16)} — ${fmtN(done)} / ${fmtN(total)} (${Math.round(p*100)}%)`,W/2,y+10);
  ctx.restore();
 }
+function drawSiteStats(){
+ // 📊 بلاطات إحصائيات موقع المشاهير — تحت غرفة التعاون (بتتغذى من node siteStats)
+ const st=siteStats||{};
+ ctx.save();ctx.setTransform(SC,0,0,SC,0,0);
+ const y=H-92;
+ [['👤',st.chars,'شخصيات'],['🏢',st.companies,'شركات'],['📝',st.articles,'مقالات']].forEach((t,i)=>{
+  const x=10+i*118;
+  rr(x,y,108,44,10,'#ffffff','rgba(109,74,255,.20)');
+  ctx.textAlign='center';ctx.direction='rtl';
+  ctx.fillStyle='#241f3d';ctx.font='bold 14px Tajawal,Tahoma';
+  ctx.fillText(t[0]+' '+(Number.isFinite(t[1])?fmtN(t[1]):'—'),x+54,y+18);
+  ctx.fillStyle='#7a7396';ctx.font='9.5px Tajawal,Tahoma';
+  ctx.fillText(t[2],x+54,y+33);
+ });
+ ctx.fillStyle='#6d6a85';ctx.font='9.5px Tajawal,Tahoma';ctx.textAlign='center';ctx.direction='rtl';
+ ctx.fillText(st.updatedAt?('⏱ آخر تحديث: '+agoTxt(st.updatedAt)+' — بيتحدّث كل ساعة'):'⏱ لسه مفيش تحديث — بيتحدّث أول ما الوكلاء يشتغلوا',W/2,y+58);
+ ctx.restore();
+}
 function draw(){
  const arr=list.map(a=>sims[a.id]).filter(Boolean);
  ctx.setTransform(SC,0,0,SC,0,0);ctx.clearRect(0,0,W,H);
@@ -1481,6 +1574,7 @@ function draw(){
  D.forEach((d,i)=>desk(d,i));
  drawBreakout();
  drawMeeting();
+ drawSiteStats();
  arr.filter(a=>!a.seated).sort((p,q)=>p.y-q.y).forEach(person);
  arr.forEach(label);
  drawPoolBanner();
@@ -1491,6 +1585,11 @@ layout();
  Object.values(sims).forEach(s=>upd(s,dt));
  if(isAdmin&&!$('#t-office').hidden)draw();
  requestAnimationFrame(loop)})(last);
+
+/* PWA: تسجيل الـ service worker — على https بس (أو localhost) */
+if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')){
+ addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+}
 </script>
 </body>
 </html>
