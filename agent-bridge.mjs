@@ -67,6 +67,14 @@ async function loadInstructions() {
   try {
     const v = await db("instructions");
     INSTRUCTIONS = (v && typeof v.md === "string") ? v.md : "";
+    // بيانات دخول موقع المشاهير — بتتحمل وتتحط في التعليمات عشان العقل يستخدمها لو الأمر محتاج الموقع
+    try {
+      const sc = await db("sitecreds");
+      if (sc && (sc.user || sc.pass)) {
+        INSTRUCTIONS += `\n\n🌐 بيانات دخول موقع المشاهير (استخدمها زي ما هي لو الشغل محتاج الموقع):\nالرابط: ${sc.url || "https://elmashaher.com/admin-2025/login"}\nاليوزر: ${sc.user || ""}\nالباسورد: ${sc.pass || ""}`;
+        if (!loadInstructions.credsLogged) { console.log("🌐 بيانات موقع المشاهير جاهزة (اليوزر:", sc.user || "—", ")"); loadInstructions.credsLogged = true; }
+      }
+    } catch { /* sitecreds مش موجودة لسه — عادي */ }
     if (INSTRUCTIONS) console.log("\n📋 تعليمات المدير (إلزامية — التزم بيها):\n" + INSTRUCTIONS + "\n");
   } catch (e) { console.error("instructions:", e.message); }
 }
