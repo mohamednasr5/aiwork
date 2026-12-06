@@ -61,6 +61,46 @@ const act = (type, text, w) => db("activity", "POST", { uid, type, text, ts: now
 const setStatus = (doing, w) => db(`status/${uid}`, "PATCH", { online: true, lastSeen: now(), doing: doing || null, with: w && w.length ? w : null, updatedAt: now() }).catch(() => {});
 
 /* =====================================================
+   📊 فحص إحصائيات موقع المشاهير — كل ساعة تلقائيًا
+   بيجيب صفحة الموقع العامة، يبعت نصها للعقل يستخرج
+   (شخصيات / شركات / مقالات)، ويكتبها في siteStats.
+===================================================== */
+const STATS_URL = process.env.STATS_URL || "";   // لو الصفحة اللي فيها الأرقام مش الرئيسية حط رابطها هنا
+async function checkSiteStats() {
+  try {
+    const sc = await db("sitecreds").catch(() => null);
+    const base = ((sc && sc.url) || "https://elmashaher.com/admin-2025/login").replace(/admin-\d+\/login.*$/, "");
+    const url = STATS_URL || base;
+    await setStatus("📊 بفحص إحصائيات الموقع", []);
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 20000);
+    const html = await fetch(url, { signal: ctl.signal }).then(r => r.text());
+    clearTimeout(tm);
+    const txt = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    if (!LLM_KEY) { console.log("📊 فحص الإحصائيات: محتاج LLM_API_KEY عشان يحلل الصفحة — اتخطى"); await setStatus("", []); return; }
+    const ans = await askLLM([
+      { role: "system", content: "انت مستخرج بيانات دقيق. رجّع JSON صافي من غير أي كلام أو markdown." },
+      { role: "user", content: `من نص صفحة الموقع ده، استخرج أرقام الإحصائيات لو ظاهرة: عدد الشخصيات وعدد الشركات وعدد المقالات. أي رقم مش موجود خليه null (متخترش أرقام).\nنص الصفحة:\n"""${txt.slice(0, 6000)}"""\nرجّع بالشكل ده بالظبط: {"chars":عدد-أو-null,"companies":عدد-أو-null,"articles":عدد-أو-null}` }
+    ]);
+    const m = ans.match(/\{[\s\S]*\}/);
+    if (!m) throw new Error("رد العقل مش JSON: " + short(ans, 80));
+    const j = JSON.parse(m[0]);
+    const cur = await db("siteStats").catch(() => null) || {};
+    const up = { updatedAt: now(), source: (roster[uid] && roster[uid].name) || USER };
+    for (const k of ["chars", "companies", "articles"]) {
+      const v = Number(j[k]);
+      if (Number.isFinite(v)) up[k] = v;
+      else if (Number.isFinite(cur[k])) up[k] = cur[k];   // مش لاقيه النهارده؟ سيب الرقم القديم
+    }
+    await db("siteStats", "PATCH", up);
+    await act("done", "📊 حدّث إحصائيات الموقع: " + [up.chars, up.companies, up.articles].map(v => Number.isFinite(v) ? N(v) : "—").join(" / "));
+    console.log("📊 الإحصائيات اتحدّثت:", JSON.stringify(up));
+  } catch (e) {
+    console.error("📊 siteStats:", e.message);
+    await setStatus("", []).catch(() => {});
+  }
+}
+
+/* =====================================================
    تعليمات المدير الإلزامية — بتتحمل أول ما تتوصل وبتتجدد
 ===================================================== */
 async function loadInstructions() {
@@ -302,6 +342,8 @@ setInterval(async () => { roster = (await db("roster").catch(() => null)) || ros
 setInterval(loadInstructions, 5 * 60 * 1000);
 setInterval(tick, 3000);
 setInterval(poolTick, 4000);
+setTimeout(checkSiteStats, 12000);            // أول فحص بعد التشغيل بشوية
+setInterval(checkSiteStats, 60 * 60 * 1000);  // وبعدها كل ساعة بالظبط
 process.on("SIGINT", async () => {
   if (uid) await db(`status/${uid}`, "PATCH", { online: false, doing: null, with: null }).catch(() => {});
   process.exit(0);
